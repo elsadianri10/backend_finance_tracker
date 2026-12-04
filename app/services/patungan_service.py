@@ -1,7 +1,7 @@
 from calendar import monthrange
 from collections import defaultdict
 from datetime import date, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
