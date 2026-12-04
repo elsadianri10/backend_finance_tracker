@@ -31,6 +31,7 @@ class PatunganTests(unittest.IsolatedAsyncioTestCase):
             ('GET', '/patungan/transactions?month=2026-11', None),
             ('POST', '/patungan', {'Name': 'Synth', 'MonthlyAmount': 26000}),
             ('PATCH', group + '/close', {'ClosedOn': '2026-11-26'}),
+            ('PATCH', group + '/member-limit', {'MemberLimit': 6}),
             ('DELETE', group, None),
             ('POST', group + '/members', member_input),
             ('PATCH', member, member_input | {'Version': 1}),
@@ -48,9 +49,9 @@ class PatunganTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get(group + '?year=2026', headers=self.headers)
         self.assertEqual(response.json()['Members'][0]['Payments'][0]['Id'], payment_id)
 
-    async def group(self):
+    async def group(self, **extra):
         response = await self.client.post('/patungan', headers=self.headers, json={
-            'Name': 'Synthetic Family', 'MonthlyAmount': 26000,
+            'Name': 'Synthetic Family', 'MonthlyAmount': 26000, **extra,
         })
         self.assertEqual(response.status_code, 201, response.text)
         return '/patungan/' + response.json()['Id']
@@ -61,6 +62,45 @@ class PatunganTests(unittest.IsolatedAsyncioTestCase):
         })
         self.assertEqual(response.status_code, 201, response.text)
         return '/patungan/members/' + response.json()['Id']
+
+    async def test_member_limit_counts_host_and_allows_replacement(self):
+        group = await self.group(MemberLimit=6)
+        limit_path = group + '/member-limit'
+        old = await self.member(group, 'Anggota lama', '2026-11-01', LeftOn='2026-12-10')
+        for number in range(4):
+            await self.member(group, f'Anggota sintetis {number}', '2026-11-01')
+        replacement = {'Name': 'Pengganti sintetis', 'JoinedOn': '2026-12-10'}
+        rejected = await self.client.post(group + '/members', headers=self.headers, json=replacement)
+        self.assertEqual(rejected.status_code, 409, rejected.text)
+        await self.member(group, replacement['Name'], '2026-12-11')
+        extended = await self.client.patch(old, headers=self.headers, json={
+            'Name': 'Anggota lama', 'JoinedOn': '2026-11-01', 'LeftOn': '2026-12-11', 'Version': 1,
+        })
+        self.assertEqual(extended.status_code, 409, extended.text)
+
+        with patch('app.services.patungan_service.local_today', return_value=date(2026, 12, 4)):
+            detail = (await self.client.get(group + '?year=2027', headers=self.headers)).json()
+            self.assertEqual((detail['MemberLimit'], detail['OccupiedSlots'], len(detail['Members'])), (6, 6, 6))
+            for limit, headers, status in (
+                (0, self.headers, 422), (5, self.headers, 409),
+                (7, self.auth_headers(self.other_id), 404), (7, self.headers, 200), (None, self.headers, 200),
+            ):
+                response = await self.client.patch(limit_path, headers=headers, json={'MemberLimit': limit})
+                self.assertEqual(response.status_code, status, response.text)
+                if status == 200:
+                    self.assertEqual(response.json()['MemberLimit'], limit)
+
+    async def test_limit_checks_future_overlap_without_blocking_past_history(self):
+        group = await self.group()
+        await self.member(group, 'Anggota pertama', '2026-10-01', LeftOn='2026-11-01')
+        await self.member(group, 'Anggota kedua', '2026-10-01', LeftOn='2026-11-01')
+        await self.member(group, 'Anggota terjadwal', '2026-12-11')
+        with patch('app.services.patungan_service.local_today', return_value=date(2026, 12, 4)):
+            for limit, status in ((1, 409), (2, 200)):
+                response = await self.client.patch(group + '/member-limit', headers=self.headers, json={'MemberLimit': limit})
+                self.assertEqual(response.status_code, status, response.text)
+            detail = (await self.client.get(group + '?year=2026', headers=self.headers)).json()
+            self.assertEqual((detail['OccupiedSlots'], len(detail['Members'])), (1, 3))
 
     async def test_payment_links_once_and_detaches_without_changing_ledger(self):
         group = await self.group()

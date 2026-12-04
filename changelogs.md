@@ -9,6 +9,10 @@
 # Developer Changelogs:
 
 ## [v.1.0.0-Unrelease]
+## 4 Desember 2026
+### Shared Subscription
+- Simpan batas anggota opsional termasuk host dan periksa periode keanggotaan yang tumpang tindih. Migrasi 038 mempertahankan grup dan riwayat lama.
+
 ## 27 November 2026
 ### Patungan Langganan
 - Tutup patungan dengan tanggal akhir iuran atau hapus catatan patungan sambil mempertahankan transaksi tertaut. Terapkan migrasi 037 untuk menyimpan tanggal tutup.

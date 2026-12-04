@@ -12,6 +12,7 @@ class SharedSubscription(Base):
     __table_args__ = (
         Index('ix_shared_subscriptions_owner', 'user_id'),
         CheckConstraint('monthly_amount BETWEEN 1 AND 1000000000', name='ck_shared_subscription_amount'),
+        CheckConstraint('member_limit >= 1', name='ck_shared_subscription_member_limit'),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -19,6 +20,7 @@ class SharedSubscription(Base):
     name: Mapped[str] = mapped_column(String(150))
     monthly_amount: Mapped[int] = mapped_column(BigInteger)
     closed_on: Mapped[date | None]
+    member_limit: Mapped[int | None]
 
 
 class SubscriptionMember(Base):

@@ -6,7 +6,9 @@ from app.config.db_config import get_db
 from app.controllers.auth_controller import get_current_user
 from app.controllers.patungan_controller import execute
 from app.controllers.routine_controller import month_pattern
-from app.schemas.patungan_schema import MemberInput, MemberUpdate, ReceiptInput, SubscriptionClose, SubscriptionInput, WaiverInput
+from app.schemas.patungan_schema import (
+    MemberInput, MemberUpdate, ReceiptInput, SubscriptionClose, SubscriptionInput, SubscriptionLimit, WaiverInput,
+)
 from app.services import patungan_service as service
 
 router = APIRouter(prefix='/patungan', tags=['Patungan Langganan'])
@@ -35,6 +37,11 @@ async def detail(group_id: UUID, response: Response, year: int = Query(ge=2000, 
 @router.patch('/{group_id}/close')
 async def close(group_id: UUID, payload: SubscriptionClose, response: Response, user=Depends(get_current_user), db=Depends(get_db)):
     return await execute(service.close_group, response, user, db, group_id, payload)
+
+
+@router.patch('/{group_id}/member-limit')
+async def update_limit(group_id: UUID, payload: SubscriptionLimit, response: Response, user=Depends(get_current_user), db=Depends(get_db)):
+    return await execute(service.update_limit, response, user, db, group_id, payload)
 
 
 @router.delete('/{group_id}', status_code=204)

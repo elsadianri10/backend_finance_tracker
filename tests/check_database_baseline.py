@@ -61,6 +61,17 @@ async def check():
                 await db.execute(close_sql)
             shared_group = await db.fetchrow('SELECT monthly_amount, closed_on FROM shared_subscriptions WHERE id=$1', group)
             assert shared_group is not None and tuple(shared_group) == (26000, None)
+            await db.execute('ALTER TABLE shared_subscriptions DROP COLUMN member_limit')
+            limit_sql = Path('database/038_shared_subscription_member_limit.sql').read_text(encoding='utf-8')
+            for _ in range(2):
+                await db.execute(limit_sql)
+            assert await db.fetchval('SELECT member_limit FROM shared_subscriptions WHERE id=$1', group) is None
+            try:
+                await db.execute('UPDATE shared_subscriptions SET member_limit=0 WHERE id=$1', group)
+            except asyncpg.CheckViolationError:
+                pass
+            else:
+                raise AssertionError('038 accepted a group without a host slot')
             await db.execute("INSERT INTO user_passkeys(id,user_id,credential_id,public_key,name,rp_id,sign_count,backed_up) VALUES($1,$2,$3,$4,'Synthetic','localhost',0,false)", uuid4(), user, b'credential', b'public-key')
             await db.execute("INSERT INTO passkey_challenges(id,user_id,purpose,challenge,auth_version,expires_at,attempts) VALUES($1,$2,'LOGIN',$3,0,NOW()+INTERVAL '5 minutes',0)", uuid4(), user, b'challenge')
             await db.execute("INSERT INTO passkey_recovery_codes(id,user_id,code_hash) VALUES($1,$2,$3)", uuid4(), user, 'a' * 64)

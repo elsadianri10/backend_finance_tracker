@@ -1,10 +1,10 @@
 from calendar import monthrange
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.models.patungan_model import SharedSubscription, SubscriptionMember, SubscriptionReceipt, SubscriptionWaiver
 from app.models.routine_model import LedgerTransaction
@@ -22,7 +22,7 @@ def next_month(value):
 
 def group_output(group):
     return {'Id': group.id, 'Name': group.name, 'MonthlyAmount': group.monthly_amount,
-            'ClosedOn': group.closed_on}
+            'ClosedOn': group.closed_on, 'MemberLimit': group.member_limit}
 
 
 def member_output(member):
@@ -131,7 +131,11 @@ async def detail(group_id, year, user_id, db):
                                     .order_by(SubscriptionReceipt.paid_on, SubscriptionReceipt.id)):
             receipts[row.member_id].append(row)
     today = local_today()
-    return group_output(group) | {'Year': year, 'Members': [
+    occupied = 0 if group.closed_on else 1 + sum(
+        member.joined_on <= today and (member.left_on is None or today <= member.left_on)
+        for member in members
+    )
+    return group_output(group) | {'Year': year, 'OccupiedSlots': occupied, 'Members': [
         calendar_output(member, group, waivers[member.id], receipts[member.id], year, today)
         for member in members
     ]}
@@ -164,11 +168,56 @@ async def delete_group(group_id, user_id, db):
     await db.commit()
 
 
+async def peak_members(db, group_id: UUID, start: date, end: date | None = None) -> int:
+    if end is not None and end < start:
+        return 0
+    statement = select(SubscriptionMember.joined_on, SubscriptionMember.left_on).where(
+        SubscriptionMember.subscription_id == group_id,
+        or_(SubscriptionMember.left_on.is_(None), SubscriptionMember.left_on >= start),
+    )
+    if end is not None:
+        statement = statement.where(SubscriptionMember.joined_on <= end)
+    changes: dict[date, int] = defaultdict(int)
+    for joined, left in await db.execute(statement):
+        changes[max(start, joined)] += 1
+        # The last day still occupies a slot. A replacement can join the following day.
+        if left is not None and (end is None or left < end):
+            changes[left + timedelta(days=1)] -= 1
+    active = peak = 0
+    for day in sorted(changes):
+        active += changes[day]
+        peak = max(peak, active)
+    return peak
+
+
+async def update_limit(group_id, payload, user_id, db):
+    await lock_owner(user_id, db)
+    group = await owned_group(group_id, user_id, db)
+    if group.closed_on:
+        raise HTTPException(409, 'Patungan sudah ditutup')
+    limit = payload.member_limit
+    if limit is not None and 1 + await peak_members(db, group.id, local_today()) > limit:
+        raise HTTPException(409, 'Batas terlalu kecil untuk jumlah anggota aktif atau terjadwal, termasuk host')
+    group.member_limit = limit
+    result = group_output(group)
+    await db.commit()
+    return result
+
+
+async def check_member_slot(db, group: SharedSubscription, start: date, end: date | None):
+    if group.closed_on is not None:
+        end = min(end or group.closed_on, group.closed_on)
+    if group.member_limit is not None and (end is None or start <= end):
+        if 2 + await peak_members(db, group.id, start, end) > group.member_limit:
+            raise HTTPException(409, 'Slot anggota penuh pada periode yang dipilih, termasuk slot host')
+
+
 async def create_member(group_id, payload, user_id, db):
     await lock_owner(user_id, db)
     group = await owned_group(group_id, user_id, db)
     if group.closed_on:
         raise HTTPException(409, 'Patungan sudah ditutup')
+    await check_member_slot(db, group, payload.joined_on, payload.left_on)
     row = SubscriptionMember(subscription_id=group_id, **payload.model_dump())
     db.add(row)
     await db.flush()
@@ -188,6 +237,12 @@ async def update_member(member_id, payload, user_id, db):
         raise HTTPException(409, 'Tanggal masuk terkunci setelah ada pembayaran')
     if group.closed_on and row.joined_on != payload.joined_on and payload.joined_on > group.closed_on:
         raise HTTPException(422, 'Tanggal masuk harus sama atau sebelum tanggal tutup')
+    if payload.joined_on < row.joined_on:
+        before = row.joined_on - timedelta(days=1)
+        await check_member_slot(db, group, payload.joined_on, min(payload.left_on or before, before))
+    if row.left_on is not None and (payload.left_on is None or payload.left_on > row.left_on):
+        after = row.left_on + timedelta(days=1)
+        await check_member_slot(db, group, max(payload.joined_on, after), payload.left_on)
     for field, value in payload.model_dump(exclude={'version'}).items():
         setattr(row, field, value)
     row.version += 1

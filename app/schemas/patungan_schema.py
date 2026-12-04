@@ -8,11 +8,17 @@ from app.schemas.base_schema import PascalModel
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
 SupportedDate = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2099, 12, 31))]
+MemberLimit = Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]
 
 
-class SubscriptionInput(PascalModel):
+class SubscriptionLimit(PascalModel):
+    member_limit: MemberLimit | None
+
+
+class SubscriptionInput(SubscriptionLimit):
     name: Name
     monthly_amount: int = Field(strict=True, ge=1, le=1_000_000_000)
+    member_limit: MemberLimit | None = None
 
 
 class SubscriptionClose(PascalModel):
