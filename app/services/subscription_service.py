@@ -114,7 +114,7 @@ async def checkout(payload, user, db):
     await db.commit()
     body = {'transaction_details': {'order_id': order_name(row), 'gross_amount': row.amount},
         'customer_details': {'first_name': user.name[:100], 'email': user.email},
-        'item_details': [{'id': row.plan, 'price': row.amount, 'quantity': 1, 'name': 'Finance Tracker Pro ' + row.plan}],
+        'item_details': [{'id': row.plan, 'price': row.amount, 'quantity': 1, 'name': 'KasAnyam Pro ' + row.plan}],
         'callbacks': {'finish': origin + '/profile#pro-plans'},
         'expiry': {'duration': 30, 'unit': 'minute'}, 'page_expiry': {'duration': 30, 'unit': 'minute'}}
     if row.auto_renew:

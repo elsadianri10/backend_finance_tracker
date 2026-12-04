@@ -29,7 +29,7 @@ tests/test_account_access.py memakai SQLite in-memory untuk otorisasi, revokasi,
 
 Status verifikasi diperbarui 2 November 2026: unit trial/akses/login SQLite, proxy, lint/TypeScript, build, serta pengujian upgrade/repeat/baseline/reset PostgreSQL sintetis lolos. Migration 027 telah diterapkan pada database lokal dengan backup dan perbandingan data. Pemeriksaan visual browser belum diverifikasi ulang.
 
-Status paket pribadi tetap di Profil Saya; pengelolaan akses pengguna dan antrean penghapusan dipindah ke /admin. Tidak ada tautan Dashboard Admin di aplikasi umum. /admin menampilkan halaman login admin sendiri, lalu dashboard setelah Google/passkey berhasil. Cookie dan token sesi admin terpisah dari sesi Finance Tracker. Akun biasa mendapat penolakan akses di server. Form hapus akun tidak ditampilkan untuk admin dan pengajuan langsung melalui API juga ditolak. URL lama /account-access tetap mengarah ke /profile.
+Status paket pribadi tetap di Profil Saya; pengelolaan akses pengguna dan antrean penghapusan dipindah ke /admin. Tidak ada tautan Dashboard Admin di aplikasi umum. /admin menampilkan halaman login admin sendiri, lalu dashboard setelah Google/passkey berhasil. Cookie dan token sesi admin terpisah dari sesi KasAnyam. Akun biasa mendapat penolakan akses di server. Form hapus akun tidak ditampilkan untuk admin dan pengajuan langsung melalui API juga ditolak. URL lama /account-access tetap mengarah ke /profile.
 
 
 ## Trial otomatis 30 hari (migration 027)
@@ -54,7 +54,7 @@ PATCH /admin/users/{id}/role menerima AdminF 0/1, ExpectedAdminF 0/1 dan Reason 
 
 ### Pemisahan portal dan sesi — 14 November 2026
 
-Aplikasi umum di / dan login personal di /signin tetap khusus Finance Tracker. Portal /admin memiliki halaman Masuk Portal Admin dan dashboard sendiri pada URL yang sama. Menu/tombol Dashboard Admin di sidebar dan Profil Saya dihapus. Portal juga tidak menampilkan tautan ke keuangan pribadi.
+Aplikasi umum di / dan login personal di /signin tetap khusus KasAnyam. Portal /admin memiliki halaman Masuk Portal Admin dan dashboard sendiri pada URL yang sama. Menu/tombol Dashboard Admin di sidebar dan Profil Saya dihapus. Portal juga tidak menampilkan tautan ke keuangan pribadi.
 
 Cookie finance_admin_session dan finance_admin_pending terpisah dari finance_session/finance_pending. JWT admin memakai tujuan admin_access serta admin_passkey_pending/admin_passkey_enrollment; backend menolak token personal pada endpoint pengelolaan dan menolak token admin pada API keuangan. Masuk/keluar biasa pada satu portal tidak mengubah sesi portal lain. Pemulihan kode atau perubahan keamanan akun tetap dapat mencabut seluruh sesi melalui auth_version bersama, sesuai perilaku keamanan akun.
 

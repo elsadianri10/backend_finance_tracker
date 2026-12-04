@@ -4,7 +4,7 @@
 - Preserve existing financial data during migrations. Test upgrades and baseline/reset in isolated synthetic schemas; never reset the application database for verification.
 - Register FastAPI endpoints with `@router.get`, `@router.post`, `@router.patch`, `@router.delete`, and other method decorators. Keep routes thin: forward validated parameters to controllers, and keep business logic in services.
 
-## Anti-slop for Finance Tracker
+## Anti-slop for KasAnyam
 
 Adapted from the [upstream anti-slop rulebook](https://github.com/miqdadbadjuber/anti-slop/blob/main/antislop.md). Apply these checks to the backend code, API responses, and documentation touched by the task.
 

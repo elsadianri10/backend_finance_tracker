@@ -109,9 +109,9 @@ def export_pdf(group):
         canvas.saveState()
         canvas.setFont('SplitRegular', 8)
         canvas.setFillColor(colors.HexColor('#64748B'))
-        canvas.drawString(32, 19, 'Finance Tracker | Split Bill Calculator')
+        canvas.drawString(32, 19, 'KasAnyam | Split Bill Calculator')
         canvas.drawRightString(width - 32, 19, f'Halaman {doc.page}')
         canvas.restoreState()
 
-    SimpleDocTemplate(output, pagesize=(width, height), leftMargin=32, rightMargin=32, topMargin=28, bottomMargin=38, title=group['Name'], author='Finance Tracker').build(story, onFirstPage=footer, onLaterPages=footer)
+    SimpleDocTemplate(output, pagesize=(width, height), leftMargin=32, rightMargin=32, topMargin=28, bottomMargin=38, title=group['Name'], author='KasAnyam').build(story, onFirstPage=footer, onLaterPages=footer)
     return output.getvalue()

@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
-app = FastAPI(title="Finance Tracker API", lifespan=lifespan)
+app = FastAPI(title="KasAnyam API", lifespan=lifespan)
 from app.helpers.request_diagnostics import RequestDiagnostics
 app.add_middleware(RequestDiagnostics)
 

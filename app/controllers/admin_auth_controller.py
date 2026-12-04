@@ -13,11 +13,14 @@ async def get_current_admin(credentials:HTTPAuthorizationCredentials|None=Depend
     require_admin(user);return user
 async def login(payload,response,db):
     response.headers['Cache-Control']='no-store';return await service.login(payload.id_token,db)
-async def options(response,token,db,purpose):
-    response.headers['Cache-Control']='no-store';return await service.options(token,db,purpose)
-async def verify(response,token,db,payload,purpose):
-    response.headers['Cache-Control']='no-store';result=await service.verify(token,payload,db,purpose)
+async def options(response,token,db,purpose,origin):
+    response.headers['Cache-Control']='no-store';return await service.options(token,db,purpose,origin)
+async def verify(response,token,db,payload,purpose,origin):
+    response.headers['Cache-Control']='no-store';result=await service.verify(token,payload,db,purpose,origin)
     result['User']=UserResponse.model_validate(result['User']).model_dump(by_alias=True,mode='json');return result
-async def recover(response,token,db,payload):
-    response.headers['Cache-Control']='no-store';result=await service.recover(token,payload.code,db)
-    result['User']=UserResponse.model_validate(result['User']).model_dump(by_alias=True,mode='json');return result
+async def recover(response,token,db,payload,origin):
+    response.headers['Cache-Control']='no-store'
+    result=await service.recover(token,payload.code,db,origin)
+    if 'User' in result:
+        result['User']=UserResponse.model_validate(result['User']).model_dump(by_alias=True,mode='json')
+    return result
