@@ -59,3 +59,74 @@ class AdminPortalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered.status_code,200,recovered.text)
         token=recovered.json()['AccessToken'];self.assertEqual(token_claims(token,'admin_access')['auth_method'],'recovery')
         self.assertEqual((await self.client.get('/auth/me',headers=self.header(token))).status_code,401)
+
+    async def migrate_account(self, admin):
+        registered = await self.enroll()
+        old_origin = 'https://app.example.test'
+        new_origin = 'https://kasanyam.example.test'
+        new_rp = 'kasanyam.example.test'
+        root = '/admin/auth' if admin else '/auth'
+        passkeys = '/admin/auth/passkeys' if admin else '/passkeys'
+        with patch.dict('os.environ', {'WEBAUTHN_RP_ID': new_rp, 'WEBAUTHN_ORIGINS': new_origin,
+                                      'WEBAUTHN_LEGACY_ORIGIN': old_origin}):
+            pending = (await self.google(admin=admin)).json()['PendingToken']
+            headers = self.header(pending) | {'Origin': new_origin}
+            requires_migration = await self.client.post(passkeys+'/login/options', headers=headers)
+            self.assertEqual(requires_migration.json()['detail'], 'PASSKEY_MIGRATION_REQUIRED')
+            self.assertEqual((await self.client.post(passkeys+'/register/options', headers=headers)).status_code, 401)
+            code = {'Code': registered['RecoveryCodes'][0]}
+            other_origin = self.header(pending) | {'Origin': 'https://other.example.test'}
+            self.assertEqual((await self.client.post(passkeys+'/recovery', headers=other_origin, json=code)).status_code, 403)
+            recovery = await self.client.post(passkeys+'/recovery', headers=headers, json=code)
+            self.assertEqual(recovery.status_code, 200, recovery.text)
+            self.assertNotIn('AccessToken', recovery.json())
+            self.assertTrue(recovery.json()['EnrollmentRequired'])
+            token = recovery.json()['PendingToken']
+            migration = self.header(token) | {'Origin': new_origin}
+            self.assertEqual((await self.client.get(root+'/me', headers=migration)).status_code, 401)
+            alternate = '/passkeys' if admin else '/admin/auth/passkeys'
+            self.assertEqual((await self.client.post(alternate+'/register/options', headers=migration)).status_code, 401)
+            self.assertEqual((await self.client.post(passkeys+'/register/options',
+                headers=self.header(token) | {'Origin': old_origin})).status_code, 401)
+            second_pending = (await self.google(admin=admin)).json()['PendingToken']
+            self.assertEqual((await self.client.post(passkeys+'/recovery', headers=self.header(second_pending) |
+                {'Origin': new_origin}, json=code)).status_code, 401)
+            options = await self.client.post(passkeys+'/register/options', headers=migration)
+            self.assertEqual(options.status_code, 200, options.text)
+            data = options.json()
+            self.assertEqual(data['Options']['rp']['name'], 'KasAnyam')
+            new_key = Authenticator()
+            attestation = {'ChallengeId': data['ChallengeId'], 'Credential': new_key.response(
+                data['Options'], register=True, origin=new_origin, rp=new_rp)}
+            wrong_origin = attestation | {'Credential': new_key.response(data['Options'], register=True, origin=old_origin, rp=new_rp)}
+            self.assertEqual((await self.client.post(passkeys+'/register/verify', headers=migration, json=wrong_origin)).status_code, 401)
+            verified = await self.client.post(passkeys+'/register/verify', headers=migration, json=attestation)
+            self.assertEqual(verified.status_code, 200, verified.text)
+            self.assertEqual(verified.json()['User']['Id'], str(self.user_id))
+            self.assertEqual((await self.client.post(passkeys+'/register/verify', headers=migration, json=attestation)).status_code, 401)
+
+            for use_admin, origin, rp, key in (
+                (False, new_origin, new_rp, new_key),
+                (True, new_origin, new_rp, new_key),
+                (False, old_origin, 'app.example.test', self.authenticator),
+                (True, old_origin, 'app.example.test', self.authenticator),
+            ):
+                endpoint = '/admin/auth/passkeys' if use_admin else '/passkeys'
+                session = (await self.google(admin=use_admin)).json()['PendingToken']
+                auth = self.header(session) | {'Origin': origin}
+                options = await self.client.post(endpoint+'/login/options', headers=auth)
+                self.assertEqual(options.status_code, 200, options.text)
+                data = options.json()
+                self.assertEqual(data['Options']['rpId'], rp)
+                verified = await self.client.post(endpoint+'/login/verify', headers=auth, json={
+                    'ChallengeId': data['ChallengeId'], 'Credential': key.response(data['Options'], origin=origin, rp=rp)})
+                self.assertEqual(verified.status_code, 200, verified.text)
+                me = '/admin/auth/me' if use_admin else '/auth/me'
+                self.assertEqual((await self.client.get(me, headers=self.header(verified.json()['AccessToken']))).json()['Id'],
+                                 str(self.user_id))
+
+    async def test_finance_recovery_migrates_existing_account(self):
+        await self.migrate_account(admin=False)
+
+    async def test_admin_recovery_migrates_existing_account(self):
+        await self.migrate_account(admin=True)

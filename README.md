@@ -1,4 +1,4 @@
-# Backend Finance Tracker
+# Backend KasAnyam
 
 Backend FastAPI untuk pengelolaan keuangan pribadi. Tahap pertama: Sign in with Google, akun pengguna, dan access token JWT aplikasi. Database: PostgreSQL dengan SQLAlchemy async / asyncpg.
 

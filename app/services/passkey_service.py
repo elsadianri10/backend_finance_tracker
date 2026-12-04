@@ -28,18 +28,31 @@ def utc(value):
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
-def config():
+def config(origin: str | None = None):
     rp = os.getenv('WEBAUTHN_RP_ID', '').strip()
     origins = [value.strip() for value in os.getenv('WEBAUTHN_ORIGINS', '').split(',') if value.strip()]
+    legacy = os.getenv('WEBAUTHN_LEGACY_ORIGIN', '').strip()
     if not rp or not origins:
         raise HTTPException(503, 'Passkey belum dikonfigurasi')
-    for origin in origins:
-        parsed = urlparse(origin)
+    for allowed_origin in origins:
+        parsed = urlparse(allowed_origin)
         if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path:
             raise HTTPException(503, 'Konfigurasi domain passkey tidak valid')
         host = parsed.hostname or ''
         if (host != rp and not host.endswith('.' + rp)) or (parsed.scheme != 'https' and not (parsed.scheme == 'http' and rp == 'localhost')):
             raise HTTPException(503, 'Konfigurasi domain passkey tidak valid')
+    if legacy:
+        old_host = urlparse(legacy).hostname
+        if not old_host or legacy != f'https://{old_host}' or old_host == rp or legacy in origins:
+            raise HTTPException(503, 'Konfigurasi domain passkey lama tidak valid')
+        if origin == legacy:
+            return old_host, [legacy]
+        if origin is None:
+            raise HTTPException(403, 'Asal permintaan passkey diperlukan')
+    if origin is not None:
+        if origin not in origins:
+            raise HTTPException(403, 'Asal permintaan passkey tidak diizinkan')
+        return rp, [origin]
     return rp, origins
 
 
@@ -68,7 +81,9 @@ async def fresh(user, claims, db):
 
 
 async def challenge(user, purpose, db):
-    await db.execute(delete(PasskeyChallenge).where(PasskeyChallenge.user_id == user.id, PasskeyChallenge.expires_at < now()))
+    await db.execute(delete(PasskeyChallenge).where(
+        PasskeyChallenge.user_id == user.id, PasskeyChallenge.expires_at < now(),
+    ).execution_options(synchronize_session=False))
     count = await db.scalar(select(func.count()).select_from(PasskeyChallenge).where(
         PasskeyChallenge.user_id == user.id, PasskeyChallenge.used_at.is_(None)))
     if count >= 10:
@@ -86,11 +101,19 @@ async def pending_login(user, db):
         raise HTTPException(403, 'Account is inactive')
     enrollment = not bool(await keys(user, db))
     row = await challenge(user, 'REGISTER' if enrollment else 'LOGIN', db)
-    token = jwt.encode({'sub': str(user.id), 'iat': now(), 'exp': row.expires_at,
+    result = pending_response(user, row, enrollment)
+    await db.commit()
+    return result
+
+
+def pending_response(user, row, enrollment, migration_origin=None):
+    claims = {'sub': str(user.id), 'iat': now(), 'exp': row.expires_at,
         'iss': settings.TOKEN_ISSUER, 'aud': settings.TOKEN_AUDIENCE,
         'type': 'passkey_enrollment' if enrollment else 'passkey_pending',
-        'jti': str(row.id), 'ver': user.auth_version}, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-    await db.commit()
+        'jti': str(row.id), 'ver': user.auth_version}
+    if migration_origin:
+        claims['migration_origin'] = migration_origin
+    token = jwt.encode(claims, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
     return {'PasskeyRequired': True, 'EnrollmentRequired': enrollment, 'PendingToken': token, 'ExpiresIn': 300}
 
 
@@ -104,10 +127,7 @@ async def ceremony_account(token, db, purpose):
             if exc.status_code != 401:
                 raise
         else:
-            user, claims = await account(token, db, 'passkey_enrollment')
-            if await keys(user, db):
-                raise HTTPException(401, 'Passkey sudah terdaftar. Login kembali.')
-            return user, claims
+            return await account(token, db, 'passkey_enrollment')
     return await account(token, db)
 
 
@@ -127,27 +147,39 @@ async def failed(row, db) -> NoReturn:
     raise HTTPException(401, 'Verifikasi tidak berhasil. Coba kembali.')
 
 
-async def options(token, db, purpose):
+async def registration_keys(user, claims, db, existing, rp, origin):
+    current = [key for key in existing if key.rp_id == rp]
+    if claims['type'] == 'access':
+        await fresh(user, claims, db)
+        if existing and not current:
+            raise HTTPException(409, 'PASSKEY_MIGRATION_REQUIRED')
+    elif claims.get('migration_origin'):
+        if claims['migration_origin'] != origin or current:
+            raise HTTPException(401, 'Sesi pindah passkey tidak berlaku di domain ini. Mulai kembali.')
+    elif existing:
+        raise HTTPException(401, 'Passkey sudah terdaftar. Login kembali.')
+    if len(current) >= 10:
+        raise HTTPException(409, 'Maksimal 10 passkey per domain.')
+    return current
+
+
+async def options(token, db, purpose, origin=None):
     user, claims = await ceremony_account(token, db, purpose)
-    rp, _ = config()
+    rp, _ = config(origin)
     existing = await keys(user, db)
-    if purpose == 'REGISTER':
-        if claims['type'] == 'access':
-            await fresh(user, claims, db)
-        if len(existing) >= 10:
-            raise HTTPException(409, 'Maksimal 10 passkey per akun.')
-        if any(key.rp_id != rp for key in existing):
-            raise HTTPException(409, 'Domain passkey berbeda dari domain akun.')
+    current = await registration_keys(user, claims, db, existing, rp, origin) if purpose == 'REGISTER' else [
+        key for key in existing if key.rp_id == rp
+    ]
+    if purpose != 'REGISTER' and not current:
+        raise HTTPException(409, 'PASSKEY_MIGRATION_REQUIRED')
     row = await active_challenge(user, UUID(claims['jti']), purpose, db) if claims['type'] != 'access' else await challenge(user, purpose, db)
-    descriptors = [PublicKeyCredentialDescriptor(id=key.credential_id) for key in existing if key.rp_id == rp]
+    descriptors = [PublicKeyCredentialDescriptor(id=key.credential_id) for key in current]
     if purpose == 'REGISTER':
-        opts = generate_registration_options(rp_id=rp, rp_name='Finance Tracker', user_name=user.email,
+        opts = generate_registration_options(rp_id=rp, rp_name='KasAnyam', user_name=user.email,
             user_id=user.id.bytes, user_display_name=user.name, challenge=row.challenge,
             exclude_credentials=descriptors, authenticator_selection=AuthenticatorSelectionCriteria(
                 resident_key=ResidentKeyRequirement.REQUIRED, user_verification=UserVerificationRequirement.REQUIRED))
     else:
-        if not descriptors:
-            raise HTTPException(409, 'Passkey untuk domain ini tidak tersedia.')
         opts = generate_authentication_options(rp_id=rp, challenge=row.challenge, allow_credentials=descriptors,
             user_verification=UserVerificationRequirement.REQUIRED)
     await db.commit()
@@ -170,19 +202,16 @@ async def new_codes(user, db):
     return codes
 
 
-async def verify(token, payload, db, purpose):
+async def verify(token, payload, db, purpose, origin=None):
     user, claims = await ceremony_account(token, db, purpose)
     if claims['type'] != 'access' and str(payload.challenge_id) != claims.get('jti'):
         raise HTTPException(401, 'Verifikasi tidak sesuai sesi login.')
     row = await active_challenge(user, payload.challenge_id, purpose, db)
-    rp, origins = config()
+    rp, origins = config(origin)
     codes = []
     if purpose == 'REGISTER':
-        if claims['type'] == 'access':
-            await fresh(user, claims, db)
         existing = await keys(user, db)
-        if len(existing) >= 10:
-            raise HTTPException(409, 'Maksimal 10 passkey per akun.')
+        await registration_keys(user, claims, db, existing, rp, origin)
         try:
             verified = verify_registration_response(credential=payload.credential, expected_challenge=row.challenge,
                 expected_rp_id=rp, expected_origin=origins, require_user_verification=True)
@@ -221,8 +250,9 @@ async def verify(token, payload, db, purpose):
     return issue_access(user, 'passkey') | {'RecoveryCodes': codes}
 
 
-async def recover(token, code, db):
+async def recover(token, code, db, origin=None):
     user, claims = await account(token, db, 'passkey_pending')
+    rp, _ = config(origin)
     challenge_row = await active_challenge(user, UUID(claims['jti']), 'LOGIN', db)
     row = await db.scalar(select(RecoveryCode).where(RecoveryCode.user_id == user.id,
         RecoveryCode.code_hash == code_hash(code), RecoveryCode.used_at.is_(None)).with_for_update())
@@ -231,6 +261,12 @@ async def recover(token, code, db):
     row.used_at = now()
     challenge_row.used_at = now()
     user.auth_version += 1
+    existing = await keys(user, db)
+    if origin and existing and all(key.rp_id != rp for key in existing):
+        enrollment = await challenge(user, 'REGISTER', db)
+        result = pending_response(user, enrollment, True, migration_origin=origin)
+        await db.commit()
+        return result
     await db.commit()
     return issue_access(user, 'recovery')
 

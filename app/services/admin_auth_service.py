@@ -1,4 +1,4 @@
-"""Admin-portal authentication has distinct JWT purposes from Finance Tracker."""
+"""Admin-portal authentication has distinct JWT purposes from KasAnyam."""
 import jwt
 from uuid import UUID
 from fastapi import HTTPException
@@ -12,6 +12,9 @@ PENDING_TYPES=('passkey_pending','passkey_enrollment')
 def encode(claims):return jwt.encode(claims,settings.SECRET_KEY,algorithm=settings.ALGORITHM)
 async def login(token,db):
     result=await auth_service.google_login(token,db,portal='admin')
+    return admin_pending_response(result)
+
+def admin_pending_response(result):
     kind='passkey_enrollment' if result['EnrollmentRequired'] else 'passkey_pending'
     claims=auth_service.token_claims(result['PendingToken'],kind)
     claims['type']='admin_'+kind
@@ -26,17 +29,19 @@ async def pending(token,db,purpose):
     # Its general access token is replaced before any response leaves this service.
     claims['type']=kind
     return encode(claims)
-async def options(token,db,purpose):
-    return await passkey_service.options(await pending(token,db,purpose),db,purpose)
-async def verify(token,payload,db,purpose):
-    result=await passkey_service.verify(await pending(token,db,purpose),payload,db,purpose)
+async def options(token,db,purpose,origin):
+    return await passkey_service.options(await pending(token,db,purpose),db,purpose,origin)
+async def verify(token,payload,db,purpose,origin):
+    result=await passkey_service.verify(await pending(token,db,purpose),payload,db,purpose,origin)
     user = result['User']
     if not isinstance(user, User):
         raise HTTPException(401, 'Sesi admin tidak valid')
     require_admin(user)
     return auth_service.issue_access(user,'passkey',portal='admin')|{'RecoveryCodes':result.get('RecoveryCodes',[])}
-async def recover(token,code,db):
-    result=await passkey_service.recover(await pending(token,db,'LOGIN'),code,db)
+async def recover(token,code,db,origin):
+    result=await passkey_service.recover(await pending(token,db,'LOGIN'),code,db,origin)
+    if 'PendingToken' in result:
+        return admin_pending_response(result)
     user = result['User']
     if not isinstance(user, User):
         raise HTTPException(401, 'Sesi admin tidak valid')

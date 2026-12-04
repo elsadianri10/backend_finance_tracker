@@ -241,11 +241,11 @@ def pdf(rows, payload, name):
         canvas.saveState()
         canvas.setFont('TransactionRegular', 8)
         canvas.setFillColor(colors.HexColor('#64748B'))
-        canvas.drawString(32, 18, 'Finance Tracker | Laporan Transaksi')
+        canvas.drawString(32, 18, 'KasAnyam | Laporan Transaksi')
         canvas.drawRightString(width-32, 18, f'Halaman {doc.page}')
         canvas.restoreState()
     SimpleDocTemplate(output, pagesize=(width, height), leftMargin=32, rightMargin=32, topMargin=28, bottomMargin=38,
-        title='Laporan Transaksi', author='Finance Tracker').build(story, onFirstPage=footer, onLaterPages=footer)
+        title='Laporan Transaksi', author='KasAnyam').build(story, onFirstPage=footer, onLaterPages=footer)
     return output.getvalue()
 
 

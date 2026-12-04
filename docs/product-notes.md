@@ -1,4 +1,4 @@
-# Catatan produk Finance Tracker
+# Catatan produk KasAnyam
 
 Tanggal awal: 16 Oktober 2026. Diperbarui: 3 November 2026.
 

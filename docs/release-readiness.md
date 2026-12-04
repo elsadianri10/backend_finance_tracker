@@ -89,8 +89,23 @@ Migration 031_user_admin_roles.sql diperlukan sebelum backend baru. Skrip menamb
 
 ### Pemisahan portal dan sesi — 14 November 2026
 
-Aplikasi umum di / dan login personal di /signin tetap khusus Finance Tracker. Portal /admin memiliki halaman Masuk Portal Admin dan dashboard sendiri pada URL yang sama. Menu/tombol Dashboard Admin di sidebar dan Profil Saya dihapus. Portal juga tidak menampilkan tautan ke keuangan pribadi.
+Aplikasi umum di / dan login personal di /signin tetap khusus KasAnyam. Portal /admin memiliki halaman Masuk Portal Admin dan dashboard sendiri pada URL yang sama. Menu/tombol Dashboard Admin di sidebar dan Profil Saya dihapus. Portal juga tidak menampilkan tautan ke keuangan pribadi.
 
 Cookie finance_admin_session dan finance_admin_pending terpisah dari finance_session/finance_pending. JWT admin memakai tujuan admin_access serta admin_passkey_pending/admin_passkey_enrollment; backend menolak token personal pada endpoint pengelolaan dan menolak token admin pada API keuangan. Masuk/keluar biasa pada satu portal tidak mengubah sesi portal lain. Pemulihan kode atau perubahan keamanan akun tetap dapat mencabut seluruh sesi melalui auth_version bersama, sesuai perilaku keamanan akun.
 
 Endpoint /admin/auth/google, /admin/auth/me dan /admin/auth/passkeys/* menangani login portal. Google terverifikasi dan passkey/recovery tetap digunakan. Login admin tidak memulai trial personal atau mendaftarkan akun biasa tanpa hak admin. RP/domain dan passkey akun tetap sama karena kedua portal berada pada domain yang sama. Tidak ada migrasi database tambahan di atas 031.
+
+## Perpindahan passkey ke kasanyam.vercel.app
+
+1. Pasang kedua domain frontend untuk Production di Vercel dan tambahkan keduanya ke Authorized JavaScript origins pada OAuth client yang sama. Deploy patch frontend terlebih dahulu agar permintaan passkey meneruskan origin browser yang sudah diperiksa. Pertahankan konfigurasi backend lama sampai patch frontend aktif.
+2. Deploy backend dengan variabel Production berikut. Ini memakai proyek backend dan database yang sudah ada, tanpa migrasi tabel.
+
+   ```dotenv
+   WEBAUTHN_RP_ID=kasanyam.vercel.app
+   WEBAUTHN_ORIGINS=https://kasanyam.vercel.app
+   WEBAUTHN_LEGACY_ORIGIN=https://frontend-finance-tracker-ecru.vercel.app
+   ```
+
+3. Di domain baru, masuk dengan akun Google yang sama, pilih verifikasi passkey, lalu gunakan satu kode pemulihan jika belum memiliki passkey untuk domain baru. Kode berlaku satu kali. Sesi sementara hanya berlaku untuk pendaftaran passkey di domain tersebut selama lima menit. Jika tidak punya kode yang tersisa, masuk di domain lama dengan passkey sebelumnya dan buat kode baru melalui Profil Saya.
+4. Setelah mendaftarkan passkey baru, keluar lalu masuk lagi di domain baru dengan passkey itu. Uji juga `/admin` dengan akun admin dan login domain lama dengan passkey lama. Pengguna yang masih memakai alamat lama dapat berpindah sebelum pengalihan diaktifkan.
+5. Setelah pengguna siap, alihkan domain lama di Vercel. Hapus `WEBAUTHN_LEGACY_ORIGIN` setelah jendela perpindahan dan redeploy backend. Untuk membatalkan perpindahan sebelum pengalihan, kembalikan RP dan origin ke alamat lama serta hapus origin legacy. Passkey yang sudah didaftarkan untuk masing-masing domain tetap tersimpan.

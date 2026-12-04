@@ -1,5 +1,5 @@
 # CHANGELOGS
-## BACKEND - FINANCE TRACKER
+## BACKEND - KasAnyam
 
 <be>
 <br>
@@ -10,6 +10,13 @@
 
 ## [v.1.0.0-Unrelease]
 ## 4 Desember 2026
+### Perpindahan passkey
+- Akun lama dapat memakai kode pemulihan sekali pakai untuk mendaftarkan passkey baru pada akun yang sama di `kasanyam.vercel.app`. Alur berlaku untuk login biasa dan portal admin.
+- `WEBAUTHN_LEGACY_ORIGIN` memungkinkan passkey lama tetap digunakan di alamat lama selama perpindahan. Terapkan konfigurasi Vercel bersama patch frontend. Perubahan ini tidak memerlukan migrasi Neon.
+
+### Merek KasAnyam
+- Gunakan nama KasAnyam pada judul dan versi API, laporan PDF Transaksi dan Split Bill, label paket Pro di checkout, serta pendaftaran passkey.
+
 ### Shared Subscription
 - Simpan batas anggota opsional termasuk host dan periksa periode keanggotaan yang tumpang tindih. Migrasi 038 mempertahankan grup dan riwayat lama.
 
@@ -60,7 +67,7 @@
 - Hash token disimpan di tabel relasional; diperlukan migrasi 032.
 
 ### 2026-11-14
-- Koreksi ruang lingkup portal: /admin memiliki login dan sesi sendiri, tanpa tautan menu/tombol dari Finance Tracker. Cookie dan tujuan JWT admin/personal dipisahkan; backend memeriksa cakupan token pada setiap endpoint. Logout admin tidak mengeluarkan sesi personal dan sebaliknya. Google/passkey tetap dipakai, tidak memerlukan migrasi tambahan selain 031.
+- Koreksi ruang lingkup portal: /admin memiliki login dan sesi sendiri, tanpa tautan menu/tombol dari KasAnyam. Cookie dan tujuan JWT admin/personal dipisahkan; backend memeriksa cakupan token pada setiap endpoint. Logout admin tidak mengeluarkan sesi personal dan sebaliknya. Google/passkey tetap dipakai, tidak memerlukan migrasi tambahan selain 031.
 
 - Dashboard /admin terpisah dengan login Google/passkey kembali ke dashboard. Pengelolaan pengguna/Pro dan permintaan penghapusan dipindah dari Profil Saya. users.admin_f 0/1 menentukan hak admin, pemilik awal elsadianri10@gmail.com, penunjukan/pencabutan admin disertai audit dan proteksi pemilik/admin terakhir. Form serta API pengajuan hapus akun diblokir untuk admin. Migration 031 diperlukan; data keuangan dan paket Pro tetap dipertahankan.
 

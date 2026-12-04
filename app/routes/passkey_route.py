@@ -14,38 +14,38 @@ async def state(response: Response, token: str = Depends(controller.token), db: 
 
 
 @router.post('/register/options')
-async def register_options(response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db)):
-    return await controller.options(response, token, db, 'REGISTER')
+async def register_options(response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db), origin: str | None = Depends(controller.request_origin)):
+    return await controller.options(response, token, db, 'REGISTER', origin)
 
 
 @router.post('/register/verify')
-async def register_verify(payload: CredentialInput, response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db)):
-    return await controller.verify(response, token, db, payload, 'REGISTER')
+async def register_verify(payload: CredentialInput, response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db), origin: str | None = Depends(controller.request_origin)):
+    return await controller.verify(response, token, db, payload, 'REGISTER', origin)
 
 
 @router.post('/login/options')
-async def login_options(response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db)):
-    return await controller.options(response, token, db, 'LOGIN')
+async def login_options(response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db), origin: str | None = Depends(controller.request_origin)):
+    return await controller.options(response, token, db, 'LOGIN', origin)
 
 
 @router.post('/login/verify')
-async def login_verify(payload: CredentialInput, response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db)):
-    return await controller.verify(response, token, db, payload, 'LOGIN')
+async def login_verify(payload: CredentialInput, response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db), origin: str | None = Depends(controller.request_origin)):
+    return await controller.verify(response, token, db, payload, 'LOGIN', origin)
 
 
 @router.post('/manage/options')
-async def manage_options(response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db)):
-    return await controller.options(response, token, db, 'MANAGE')
+async def manage_options(response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db), origin: str | None = Depends(controller.request_origin)):
+    return await controller.options(response, token, db, 'MANAGE', origin)
 
 
 @router.post('/manage/verify')
-async def manage_verify(payload: CredentialInput, response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db)):
-    return await controller.verify(response, token, db, payload, 'MANAGE')
+async def manage_verify(payload: CredentialInput, response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db), origin: str | None = Depends(controller.request_origin)):
+    return await controller.verify(response, token, db, payload, 'MANAGE', origin)
 
 
 @router.post('/recovery')
-async def recover(payload: RecoveryInput, response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db)):
-    return await controller.recover(response, token, db, payload)
+async def recover(payload: RecoveryInput, response: Response, token: str = Depends(controller.token), db: AsyncSession = Depends(get_db), origin: str | None = Depends(controller.request_origin)):
+    return await controller.recover(response, token, db, payload, origin)
 
 
 @router.post('/recovery-codes')
